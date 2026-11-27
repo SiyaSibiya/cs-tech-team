@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Admin · CS Tech Portal{% endblock %}
+{% block content %}
+<h1>Admin console</h1>
+
+<div class="section-head">
+  <h2 class="section-title">Users</h2>
+</div>
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th>Username</th><th>Role</th><th>Logs</th><th>Status</th><th></th></tr>
+    </thead>
+    <tbody>
+    {% for u in users %}
+      <tr>
+        <td>{{ u['username'] }}</td>
+        <td>{{ u['role'] }}</td>
+        <td>{{ u['log_count'] }}</td>
+        <td>{% if u['is_locked'] %}<span class="locked">Locked</span>{% else %}Active{% endif %}</td>
+        <td class="actions">
+          {% if u['role'] == 'user' %}
+          <form method="post" action="{{ url_for('admin_toggle_lock', user_id=u['id']) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn-sm btn-outline">{{ 'Unlock' if u['is_locked'] else 'Lock' }}</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="section-head">
+  <h2 class="section-title">All logs</h2>
+  <div class="filters">
+    {% if flagged_only %}
+      <a href="{{ url_for('admin_console') }}">All</a>
+      <span class="current">Flagged only</span>
+    {% else %}
+      <span class="current">All</span>
+      <a href="{{ url_for('admin_console', filter='flagged') }}">Flagged only</a>
+    {% endif %}
+    <a href="{{ url_for('admin_export_csv') }}">Export CSV</a>
+  </div>
+</div>
+<div class="table-wrap">
+  {% if logs %}
+  <table>
+    <thead>
+      <tr><th>User</th><th>Service</th><th>Status</th><th>Description</th><th>When (UTC)</th><th></th></tr>
+    </thead>
+    <tbody>
+    {% for l in logs %}
+      <tr class="{{ 'flagged' if l['is_flagged'] else '' }}">
+        <td>{{ l['username'] }}</td>
+        <td>{{ l['service_name'] }}{% if l['is_flagged'] %}<span class="tag">Flagged</span>{% endif %}</td>
+        <td class="status-{{ l['status']|lower }}">{{ l['status'] }}</td>
+        <td>{{ l['description'] }}</td>
+        <td class="muted">{{ l['created_at'] }}</td>
+        <td class="actions">
+          <form method="post" action="{{ url_for('admin_flag_log', log_id=l['id']) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn-sm btn-outline">{{ 'Unflag' if l['is_flagged'] else 'Flag' }}</button>
+          </form>
+          <form method="post"
+                action="{{ url_for('admin_delete_log', log_id=l['id']) }}"
+                data-confirm="Delete this log permanently?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty">No logs to show.</div>
+  {% endif %}
+</div>
+
+<div class="section-head">
+  <h2 class="section-title">Audit trail (last 50)</h2>
+</div>
+<div class="table-wrap">
+  {% if audit %}
+  <table>
+    <thead><tr><th>When (UTC)</th><th>Admin</th><th>Action</th><th>Detail</th></tr></thead>
+    <tbody>
+    {% for a in audit %}
+      <tr>
+        <td class="muted">{{ a['created_at'] }}</td>
+        <td>{{ a['admin_name'] }}</td>
+        <td>{{ a['action'] }}</td>
+        <td>{{ a['detail'] }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty">No admin actions yet.</div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · CS Tech Portal{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+
+<div class="section-head">
+  <h2 class="section-title">System</h2>
+  <span class="muted small" id="updated"></span>
+</div>
+<div class="stats">
+  <div class="stat">
+    <div class="stat-label">CPU</div>
+    <div class="stat-value" id="cpu_txt">–</div>
+    <div class="bar"><span id="cpu_bar"></span></div>
+    <div class="stat-sub" id="cpu_sub">&nbsp;</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">Memory</div>
+    <div class="stat-value" id="mem_txt">–</div>
+    <div class="bar"><span id="mem_bar"></span></div>
+    <div class="stat-sub" id="mem_sub">&nbsp;</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">Disk (/data)</div>
+    <div class="stat-value" id="disk_txt">–</div>
+    <div class="bar"><span id="disk_bar"></span></div>
+    <div class="stat-sub" id="disk_sub">&nbsp;</div>
+  </div>
+</div>
+
+<p class="muted small">Container uptime: <span id="uptime">–</span></p>
+
+{% if current_user['role'] == 'admin' %}
+<div class="section-head">
+  <h2 class="section-title">Top processes (by memory)</h2>
+</div>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>PID</th><th>Name</th><th>Memory (MB)</th></tr></thead>
+    <tbody id="proc_body">
+      <tr><td colspan="3" class="muted">Loading…</td></tr>
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="section-head">
+  <h2 class="section-title">New log entry</h2>
+  <span class="muted small">{{ used }} of {{ limit }} used</span>
+</div>
+{% if current_user['is_locked'] %}
+<div class="flash error">Your account is locked. You cannot submit new logs.</div>
+{% elif used >= limit %}
+<div class="flash error">You have reached the submission limit.</div>
+{% else %}
+<form method="post" action="{{ url_for('submit_log') }}" class="form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="field">
+    <label for="service_name">Service name</label>
+    <input id="service_name" name="service_name" maxlength="100" required>
+  </div>
+  <div class="field">
+    <label for="status">Status</label>
+    <select id="status" name="status" required>
+      {% for s in statuses %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="description">Description</label>
+    <textarea id="description" name="description" rows="4" maxlength="1000" required></textarea>
+  </div>
+  <button type="submit" class="btn">Submit entry</button>
+</form>
+{% endif %}
+
+<div class="section-head">
+  <h2 class="section-title">Your logs</h2>
+</div>
+<div class="table-wrap">
+  {% if logs %}
+  <table>
+    <thead><tr><th>Service</th><th>Status</th><th>Description</th><th>When (UTC)</th></tr></thead>
+    <tbody>
+    {% for l in logs %}
+      <tr>
+        <td>{{ l['service_name'] }}</td>
+        <td class="status-{{ l['status']|lower }}">{{ l['status'] }}</td>
+        <td>{{ l['description'] }}</td>
+        <td class="muted">{{ l['created_at'] }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="empty">Nothing submitted yet.</div>
+  {% endif %}
+</div>
+
+<script nonce="{{ nonce }}">
+  const $ = id => document.getElementById(id);
+
+  function setStat(name, percent, sub) {
+    const safePercent = Math.max(0, Math.min(100, Number(percent) || 0));
+    $(name + "_txt").textContent = safePercent + "%";
+    $(name + "_bar").style.width = safePercent + "%";
+    $(name + "_sub").textContent = sub;
+  }
+
+  function fmtUptime(seconds) {
+    if (seconds == null) return "–";
+    const d = Math.floor(seconds / 86400);
+    const h = Math.floor((seconds % 86400) / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    return (d ? d + "d " : "") + h + "h " + m + "m";
+  }
+
+  async function refresh() {
+    try {
+      const response = await fetch("{{ url_for('metrics') }}", {
+        credentials: "same-origin"
+      });
+      if (!response.ok) return;
+
+      const metrics = await response.json();
+      setStat("cpu", metrics.cpu_percent, metrics.cpu_count + " cores");
+      setStat("mem", metrics.mem_percent,
+        metrics.mem_used_mb + " / " + metrics.mem_total_mb + " MB");
+      setStat("disk", metrics.disk_percent,
+        metrics.disk_used_gb + " / " + metrics.disk_total_gb + " GB");
+      $("uptime").textContent = fmtUptime(metrics.uptime_seconds);
+
+      if (metrics.top_processes && $("proc_body")) {
+        $("proc_body").replaceChildren(...metrics.top_processes.map(process => {
+          const row = document.createElement("tr");
+          [process.pid, process.name, process.rss_mb].forEach(value => {
+            const cell = document.createElement("td");
+            cell.textContent = value;
+            row.appendChild(cell);
+          });
+          return row;
+        }));
+      }
+      $("updated").textContent = "updated " + new Date().toLocaleTimeString();
+    } catch (error) {
+      // Ignore a failed poll; the next poll will retry.
+    }
+  }
+
+  refresh();
+  setInterval(refresh, 3000);
+</script>
+{% endblock %}
